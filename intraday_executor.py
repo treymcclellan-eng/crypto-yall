@@ -24,6 +24,7 @@ import datetime as dt
 import requests
 
 import profit_protection
+import slow_mode
 
 from intraday_data_loader import fetch_all_intraday, HL_SYMBOL_MAP
 from intraday_strategy import generate_intraday_signals, classify_intraday_signal
@@ -86,9 +87,17 @@ def save_state(state: dict):
 
 # ── Signal computation ─────────────────────────────────────────────────────
 
-def compute_intraday_signals() -> dict:
-    """Fetch 1h candles and compute signals per asset."""
-    all_data = fetch_all_intraday(list(ASSETS.keys()), interval="1h", lookback_hours=1000)
+def compute_intraday_signals(state: dict | None = None) -> dict:
+    """Fetch 1h candles and compute signals per asset.
+
+    In slow mode (INTRADAY_MODE=slow) signals come from completed multi-hour
+    bars instead, entries fire once per new bar and need the trend gate;
+    see slow_mode.py.
+    """
+    slow = slow_mode.intraday_settings() if slow_mode.intraday_enabled() else None
+    all_data = fetch_all_intraday(list(ASSETS.keys()), interval="1h",
+                                  lookback_hours=1000 if slow is None else 1400)
+    last_seen = (state or {}).get("slow_bars", {})
     current = {}
 
     for ticker in ASSETS:
@@ -98,7 +107,16 @@ def compute_intraday_signals() -> dict:
                 continue
 
             profile = get_asset_profile(ticker)
-            sig = generate_intraday_signals(df, allow_short=profile["allow_short"])
+            sig_df = df
+            if slow is not None:
+                sig_df = slow_mode.resample_closed(df, slow["bar_hours"])
+                if len(sig_df) < 50:
+                    continue
+                sig = generate_intraday_signals(
+                    sig_df, allow_short=profile["allow_short"],
+                    osc_upper=slow["osc_thr"], osc_lower=-slow["osc_thr"])
+            else:
+                sig = generate_intraday_signals(df, allow_short=profile["allow_short"])
 
             last = int(sig["Signal"].iloc[-1])
             prev = int(sig["Signal"].iloc[-2]) if len(sig) >= 2 else last
@@ -115,6 +133,11 @@ def compute_intraday_signals() -> dict:
                 "high": float(df["High"].iloc[-1]),
                 "low": float(df["Low"].iloc[-1]),
             }
+            if slow is not None:
+                current[ticker]["trend_up"] = slow_mode.trend_up(
+                    sig_df, slow["trend_hours"], slow["bar_hours"])
+                slow_mode.apply_bar_freshness(
+                    current[ticker], str(sig_df.index[-1]), last_seen, ticker)
         except Exception as e:
             print(f"Error on {ticker}: {e}")
 
@@ -127,7 +150,8 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
                    all_open_positions: dict | None = None,
                    extra_exits: dict | None = None,
                    blocked: dict | None = None,
-                   cooldown: dict | None = None) -> list[dict]:
+                   cooldown: dict | None = None,
+                   slow: dict | None = None) -> list[dict]:
     """Decide trades given new signals vs current HL positions.
 
     `open_positions` is this bot's OWN tracked/owned positions (used for
@@ -193,6 +217,12 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
         if hl_coin in extra_exits:
             continue  # just closed by a protective exit this run
         action = info["action"]
+        if slow is not None and info.get("trend_up") is not None:
+            # slow mode trend gate: longs only above the trend average, shorts only below
+            if action == "buy" and not info["trend_up"]:
+                continue
+            if action == "enter_short" and info["trend_up"]:
+                continue
         # Open on fresh entry (buy/enter_short) OR sync when strategy
         # says we should be holding but we have no position.
         if action in ("buy",) and blocked.get(hl_coin) != 1 \
@@ -215,6 +245,22 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
             })
 
     candidates.sort(key=lambda c: c["priority"], reverse=True)
+    max_same = (slow or {}).get("max_same_dir", 0)
+    if max_same:
+        n_long = sum(1 for p in remaining.values() if p["size"] > 0)
+        n_short = len(remaining) - n_long
+        kept = []
+        for c in candidates:
+            if c["side"] == "long" and n_long >= max_same:
+                continue
+            if c["side"] == "short" and n_short >= max_same:
+                continue
+            kept.append(c)
+            if c["side"] == "long":
+                n_long += 1
+            else:
+                n_short += 1
+        candidates = kept
     trades.extend(candidates[:slots])
     return trades
 
@@ -299,7 +345,10 @@ def main():
         print(f"Already halted today: {state.get('halt_reason')}")
         sys.exit(0)
 
-    signals = compute_intraday_signals()
+    slow = slow_mode.intraday_settings() if slow_mode.intraday_enabled() else None
+    if slow:
+        print(f"INTRADAY SLOW MODE on: {slow}")
+    signals = compute_intraday_signals(state)
     open_positions = get_open_positions(info, address)
     capital = float(os.environ.get("INTRADAY_CAPITAL", "5000"))
     max_positions = int(os.environ.get("INTRADAY_MAX_POSITIONS", "2"))
@@ -340,7 +389,7 @@ def main():
     trades = decide_trades(signals, managed_positions, max_positions,
                             all_open_positions=open_positions,
                             extra_exits=extra_exits, blocked=blocked,
-                            cooldown=cooldowns)
+                            cooldown=cooldowns, slow=slow)
     trades = apply_exposure_cap(trades, open_positions, equity, info)
     print("Signals: " + profit_protection.summarize_signals(
         signals, HL_SYMBOL_MAP, open_positions, blocked, cooldowns))
@@ -378,6 +427,8 @@ def main():
     state["owned_coins"] = sorted(owned_coins)
     state["peaks"] = {c: v for c, v in peaks.items() if c in owned_coins}
     state["protect_block"] = blocked
+    if slow:
+        state["slow_bars"] = {t: x.get("bar_ts") for t, x in signals.items() if x.get("bar_ts")}
     state["cooldowns"] = profit_protection.active_cooldowns(cooldowns)
     latest = get_open_positions(info, address)
     state["open_positions"] = {c: p for c, p in latest.items() if c in owned_coins}

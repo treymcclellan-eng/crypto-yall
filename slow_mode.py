@@ -51,6 +51,23 @@ def settings() -> dict:
     }
 
 
+def intraday_enabled() -> bool:
+    """Intraday bot slow mode: repo Variable INTRADAY_MODE = slow (default classic)."""
+    return os.environ.get("INTRADAY_MODE", "classic").strip().lower() == "slow"
+
+
+def intraday_settings() -> dict:
+    """Defaults are the settings the intraday replay (backtest_intraday.py) favoured:
+    4h bars, 0.75 entry threshold, both-way trend gate on a 10-day average.
+    The oscillator-flip exit stays ON (the replay showed exit style barely matters)."""
+    return {
+        "bar_hours": _f("INTRADAY_SLOW_BAR_HOURS", 4.0),
+        "osc_thr": _f("INTRADAY_SLOW_OSC_THR", 0.75),
+        "trend_hours": _f("INTRADAY_SLOW_TREND_HOURS", 240.0),
+        "max_same_dir": int(_f("INTRADAY_SLOW_MAX_SAME_DIR", 0)),
+    }
+
+
 def utc_now() -> pd.Timestamp:
     return pd.Timestamp(dt.datetime.now(dt.UTC).replace(tzinfo=None))
 

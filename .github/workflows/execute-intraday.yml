@@ -29,6 +29,11 @@ jobs:
           INTRADAY_DD_PCT: ${{ vars.INTRADAY_DD_PCT }}
           INTRADAY_MAX_POSITIONS: ${{ vars.INTRADAY_MAX_POSITIONS }}
           INTRADAY_KILL_SWITCH: ${{ vars.INTRADAY_KILL_SWITCH }}
+          INTRADAY_MODE: ${{ vars.INTRADAY_MODE }}
+          INTRADAY_SLOW_BAR_HOURS: ${{ vars.INTRADAY_SLOW_BAR_HOURS }}
+          INTRADAY_SLOW_OSC_THR: ${{ vars.INTRADAY_SLOW_OSC_THR }}
+          INTRADAY_SLOW_TREND_HOURS: ${{ vars.INTRADAY_SLOW_TREND_HOURS }}
+          INTRADAY_SLOW_MAX_SAME_DIR: ${{ vars.INTRADAY_SLOW_MAX_SAME_DIR }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           INTRADAY_GIST_ID: ${{ secrets.INTRADAY_GIST_ID }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
