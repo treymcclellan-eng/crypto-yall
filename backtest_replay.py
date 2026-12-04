@@ -64,6 +64,7 @@ class Rules:
     min_hold_h: float = 0.0         # ignore oscillator flip exits until held this long
     max_hold_h: float = 0.0         # time stop (0 = off)
     pp: dict = field(default_factory=dict)   # overrides for profit-protection settings
+    vol_size: bool = False          # scale size so each trade risks about the same $ at the hard stop
 
 
 @dataclass
@@ -187,6 +188,12 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                 p.size += add
                 p.pyramids += 1
 
+        ref_pct = None
+        if rules.vol_size:
+            hs = cfg.get("hard_stop_atr") or 3.0
+            pcts = [hs * v["atr"] / v["price"] for v in sigs.values() if v["atr"] > 0 and v["price"] > 0]
+            ref_pct = float(np.median(pcts)) if pcts else None
+
         slots = rules.max_positions - len(pos)
         if slots > 0:
             n_long = sum(1 for p in pos.values() if p.side == 1)
@@ -221,6 +228,11 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                     continue
                 px = fill_px(price, side == 1)
                 mult = rules.long_mult if side == 1 else 1.0
+                if ref_pct:
+                    hs = cfg.get("hard_stop_atr") or 3.0
+                    a = sigs[t]["atr"]
+                    if a > 0:
+                        mult *= float(np.clip(ref_pct / (hs * a / price), 0.4, 2.5))
                 pos[t] = Pos(side=side, size=NOTIONAL * mult / px, entry=px, t_open=ts, peak=px)
                 slots -= 1
                 if side == 1:
