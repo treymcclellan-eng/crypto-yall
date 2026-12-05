@@ -11,7 +11,8 @@ A daily LONG is closed when the latest completed 4h bar(s) read SHORT
 (oscillator beyond -thr) and, if the trend filter is on, price is below its
 trend average. A daily SHORT is closed on the mirror image. After such an
 exit the coin is blocked in that direction until the daily strategy resets,
-exactly like a profit-protection exit.
+exactly like a profit-protection exit. The daily run also skips a NEW entry the 4h
+bars already contradict (it would only be closed minutes later, paying fees twice).
 
 Enable with the GitHub repo Variable  DAILY_SLOW_EXIT = on
 Revert with DAILY_SLOW_EXIT = off (or delete the variable).
@@ -101,3 +102,13 @@ def find_reversal_exits(positions: dict, coin_to_ticker: dict, data1h: dict,
                          f"(thr {cfg['osc_thr']:g}"
                          f"{', trend agrees' if cfg['require_trend'] else ''})")
     return out
+
+
+def find_entry_vetoes(candidates: dict, coin_to_ticker: dict, data1h: dict,
+                      cfg: dict | None = None, now: pd.Timestamp | None = None) -> dict:
+    """{coin: reason} for planned entries ({coin: +1 long / -1 short}) that the 4h
+    timeframe already contradicts. Opening them would just be closed minutes later
+    by the reversal exit (paying fees twice), so the daily run skips them."""
+    pseudo = {c: {"size": float(side)} for c, side in candidates.items() if side}
+    out = find_reversal_exits(pseudo, coin_to_ticker, data1h, cfg, now)
+    return {c: r.replace("reversal exit", "entry skipped (4h already against it)") for c, r in out.items()}

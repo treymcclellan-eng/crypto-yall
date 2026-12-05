@@ -747,6 +747,23 @@ def _reversal_exits(managed_positions: dict) -> dict:
         return {}
 
 
+def _entry_vetoes(trades: list) -> dict:
+    """Daily guard: {coin: reason} for planned opens the 4h timeframe already contradicts."""
+    from intraday_data_loader import fetch_all_intraday
+    cand = {t["hl_coin"]: (1 if t["action"] == "open_long" else -1)
+            for t in trades if t["action"] in ("open_long", "open_short")}
+    coin_to_ticker = {v: k for k, v in HL_TICKER_MAP.items()}
+    tickers = [coin_to_ticker[c] for c in cand if c in coin_to_ticker]
+    if not tickers:
+        return {}
+    try:
+        data = fetch_all_intraday(tickers, interval="1h", lookback_hours=1400)
+        return daily_guard.find_entry_vetoes(cand, coin_to_ticker, data)
+    except Exception as e:
+        print(f"Daily guard entry check failed (entries left as planned): {e}")
+        return {}
+
+
 def guard_main():
     """DAILY_GUARD=1: only check the 4h reversal exit on positions this bot owns.
     Never opens trades; skips state writes when nothing happens."""
@@ -912,6 +929,12 @@ def _daily_main():
                             all_open_positions=open_positions,
                             extra_exits=extra_exits, blocked=blocked,
                             cooldown=cooldowns)
+    if daily_guard.enabled():
+        vetoes = _entry_vetoes(trades)
+        for coin, why in vetoes.items():
+            print(f"Daily guard: not opening {coin} — {why}")
+        trades = [t for t in trades
+                  if not (t["action"] in ("open_long", "open_short") and t["hl_coin"] in vetoes)]
     trades = apply_exposure_cap(trades, open_positions, equity, info)
     print("Signals: " + profit_protection.summarize_signals(
         signals, HL_TICKER_MAP, open_positions, blocked, cooldowns))

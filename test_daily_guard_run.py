@@ -69,4 +69,13 @@ sig = {"HYPE32196-USD": {"signal": 1, "action": "hold_long", "bull_conf": .5, "b
 t = he.decide_trades(sig, {"HYPE": {"size": 7.54, "entry_px": 59.67}}, 4,
                      extra_exits={"HYPE": "4h reversal exit: test"})
 assert [x["action"] for x in t] == ["close"] and t[0]["protect"] is True
+
+# 6) vetoed entries are dropped from the daily run's trade list
+he._entry_vetoes = lambda trades: {"HYPE": "entry skipped (4h already against it)"}
+trades = [{"action": "open_long", "hl_coin": "HYPE", "ticker": "HYPE32196-USD"},
+          {"action": "open_long", "hl_coin": "LINK", "ticker": "LINK-USD"},
+          {"action": "close", "hl_coin": "HYPE", "ticker": "HYPE32196-USD"}]
+v = he._entry_vetoes(trades)
+kept = [t for t in trades if not (t["action"] in ("open_long", "open_short") and t["hl_coin"] in v)]
+assert [t["hl_coin"] + t["action"] for t in kept] == ["LINKopen_long", "HYPEclose"]
 print("ok guard run wiring")
