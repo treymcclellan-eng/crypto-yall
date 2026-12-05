@@ -68,6 +68,24 @@ def test_find_reversal_exits_on_real_signal_code():
     assert dg.find_reversal_exits({"X": {"size": 0.0}}, c2t, data, cfg) == {}
 
 
+def test_entry_vetoes():
+    cfg = dg.settings()
+    data = {"X-USD": candles(1500, seed=5, drift=-0.001)}
+    c2t = {"X": "X-USD"}
+    vetoed_long = clear_short = 0
+    for k in range(400, 1500, 4):
+        now = data["X-USD"].index[k]
+        v = dg.find_entry_vetoes({"X": 1}, c2t, data, cfg, now)
+        if v:
+            vetoed_long += 1
+            assert "entry skipped" in v["X"]
+        # a short in a clear downtrend must never be vetoed when a long would be
+        if v and dg.find_entry_vetoes({"X": -1}, c2t, data, cfg, now):
+            raise AssertionError("both sides vetoed at once")
+    assert vetoed_long > 0
+    assert dg.find_entry_vetoes({"X": 1}, c2t, {}, cfg) == {}
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
