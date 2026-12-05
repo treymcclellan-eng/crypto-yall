@@ -5,6 +5,10 @@ on:
     - cron: '23 0 * * *'     # Daily at 00:23 UTC (after the daily candle closes)
   workflow_dispatch: {}       # Manual trigger for testing
 
+concurrency:
+  group: daily-bot-state     # the daily run and the guard run share one state Gist
+  cancel-in-progress: false
+
 jobs:
   trade:
     runs-on: ubuntu-latest
@@ -43,3 +47,9 @@ jobs:
           PP_TRAIL_DIST_ATR: ${{ vars.PP_TRAIL_DIST_ATR }}
           PP_HARD_STOP_ATR: ${{ vars.PP_HARD_STOP_ATR }}
           PP_BE_FEE_PCT: ${{ vars.PP_BE_FEE_PCT }}
+          DAILY_SLOW_EXIT: ${{ vars.DAILY_SLOW_EXIT }}
+          DAILY_EXIT_BAR_HOURS: ${{ vars.DAILY_EXIT_BAR_HOURS }}
+          DAILY_EXIT_OSC_THR: ${{ vars.DAILY_EXIT_OSC_THR }}
+          DAILY_EXIT_TREND_HOURS: ${{ vars.DAILY_EXIT_TREND_HOURS }}
+          DAILY_EXIT_TREND: ${{ vars.DAILY_EXIT_TREND }}
+          DAILY_EXIT_CONFIRM_BARS: ${{ vars.DAILY_EXIT_CONFIRM_BARS }}

@@ -28,6 +28,7 @@ import requests
 from eth_account import Account
 
 import profit_protection
+import daily_guard
 from hyperliquid.info import Info
 from hyperliquid.exchange import Exchange
 from hyperliquid.utils import constants
@@ -731,7 +732,100 @@ def _send_telegram(results: list[dict], status_summary: str):
 
 # ── Main ────────────────────────────────────────────────────────────────────
 
+def _reversal_exits(managed_positions: dict) -> dict:
+    """Daily guard: {coin: reason} for owned positions the 4h timeframe has turned against."""
+    from intraday_data_loader import fetch_all_intraday
+    coin_to_ticker = {v: k for k, v in HL_TICKER_MAP.items()}
+    tickers = [coin_to_ticker[c] for c in managed_positions if c in coin_to_ticker]
+    if not tickers:
+        return {}
+    try:
+        data = fetch_all_intraday(tickers, interval="1h", lookback_hours=1400)
+        return daily_guard.find_reversal_exits(managed_positions, coin_to_ticker, data)
+    except Exception as e:
+        print(f"Daily guard check failed (positions left alone): {e}")
+        return {}
+
+
+def guard_main():
+    """DAILY_GUARD=1: only check the 4h reversal exit on positions this bot owns.
+    Never opens trades; skips state writes when nothing happens."""
+    print(f"Daily guard started at {dt.datetime.now(dt.UTC).isoformat()}")
+    if check_kill_switch():
+        print("KILL_SWITCH is OFF — halting")
+        sys.exit(0)
+    if not daily_guard.enabled():
+        print("DAILY_SLOW_EXIT is not 'on' — nothing to do")
+        sys.exit(0)
+    try:
+        info, exchange, address = get_client()
+    except Exception as e:
+        print(f"Failed to init Hyperliquid client: {e}")
+        sys.exit(1)
+
+    state = load_trading_state()
+    owned_coins = set(state.get("owned_coins", []))
+    if not owned_coins:
+        print("Daily bot owns no positions — nothing to check")
+        return
+    open_positions = get_open_positions(info, address)
+    owned_coins &= set(open_positions.keys())
+    managed = {c: p for c, p in open_positions.items() if c in owned_coins}
+    if not managed:
+        print("Owned coins have no position on the exchange — nothing to check")
+        return
+
+    exits = _reversal_exits(managed)
+    print(f"Guard checked {sorted(managed)}: " + (f"closing {sorted(exits)}" if exits else "no reversal"))
+    if not exits:
+        return
+
+    mids = info.all_mids()
+    capital = float(os.environ.get("SEGREGATED_CAPITAL", "10000"))
+    peaks = state.get("peaks", {})
+    blocked = state.get("protect_block", {})
+    cooldowns = profit_protection.active_cooldowns(state.get("cooldowns", {}))
+    owned_after = set(state.get("owned_coins", []))
+    results = []
+    for coin, why in exits.items():
+        pos = managed[coin]
+        ticker = next((k for k, v in HL_TICKER_MAP.items() if v == coin), coin)
+        trade = {"ticker": ticker, "hl_coin": coin, "action": "close",
+                 "side": "long" if pos["size"] > 0 else "short",
+                 "size": pos["size"], "reason": why, "protect": True}
+        result = execute_trade(info, exchange, trade, capital, 1.0)
+        results.append(result)
+        print(f"  {result['ticker']} close: {result.get('status')} "
+              f"{result.get('fill_size', '')} @ {result.get('fill_price', '')}")
+        if result.get("status") == "filled":
+            owned_after.discard(coin)
+            peaks.pop(coin, None)
+            profit_protection.register_stopout(cooldowns, coin, pos, mids, True)
+            blocked[coin] = 1 if trade["side"] == "long" else -1
+
+    history = state.get("history", [])
+    for r in results:
+        history.append({"timestamp": dt.datetime.now(dt.UTC).isoformat(),
+                        **{k: v for k, v in r.items() if k not in ("raw",)}})
+    state["history"] = history[-500:]
+    state["owned_coins"] = sorted(owned_after)
+    state["peaks"] = {c: v for c, v in peaks.items() if c in owned_after}
+    state["protect_block"] = blocked
+    state["cooldowns"] = profit_protection.active_cooldowns(cooldowns)
+    latest = get_open_positions(info, address)
+    state["open_positions"] = {c: p for c, p in latest.items() if c in owned_after}
+    save_trading_state(state)
+    send_execution_notifications(results, f"Daily guard: {len(results)} 4h-reversal exit(s)")
+    print("Done")
+
+
 def main():
+    if os.environ.get("DAILY_GUARD", "").strip() == "1":
+        return guard_main()
+    return _daily_main()
+
+
+def _daily_main():
     print(f"Trade executor started at {dt.datetime.utcnow().isoformat()}Z")
 
     # Kill switch check
@@ -808,6 +902,11 @@ def main():
         managed_positions, signals, peaks, mids, HL_TICKER_MAP)
     for coin, why in extra_exits.items():
         print(f"Profit protection: closing {coin} — {why}")
+    if daily_guard.enabled() and managed_positions:
+        for coin, why in _reversal_exits(managed_positions).items():
+            if coin not in extra_exits:
+                extra_exits[coin] = why
+                print(f"Daily guard: closing {coin} — {why}")
 
     trades = decide_trades(signals, managed_positions, max_positions,
                             all_open_positions=open_positions,

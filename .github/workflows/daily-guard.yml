@@ -1,0 +1,62 @@
+name: Daily Guard
+
+# Checks ONLY the 4h reversal exit for positions the daily bot owns. It never
+# opens trades. Does nothing unless the repo Variable DAILY_SLOW_EXIT = on.
+# Trigger it a few minutes after each 4h bar closes (00/04/08/12/16/20 UTC),
+# e.g. from cron-job.org at :25 past those hours.
+
+on:
+  schedule:
+    - cron: '27 0,4,8,12,16,20 * * *'   # fallback if no external trigger is set up
+  workflow_dispatch: {}
+
+concurrency:
+  group: daily-bot-state
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: ${{ vars.DAILY_SLOW_EXIT == 'on' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check 4h reversal exits for daily positions
+        run: python hyperliquid_executor.py
+        env:
+          DAILY_GUARD: '1'
+          HL_PRIVATE_KEY: ${{ secrets.HL_PRIVATE_KEY }}
+          HL_ACCOUNT_ADDRESS: ${{ secrets.HL_ACCOUNT_ADDRESS }}
+          HL_TESTNET: ${{ vars.HL_TESTNET }}
+          SEGREGATED_CAPITAL: ${{ vars.SEGREGATED_CAPITAL }}
+          DAILY_DD_PCT: ${{ vars.DAILY_DD_PCT }}
+          MAX_POSITIONS: ${{ vars.MAX_POSITIONS }}
+          KILL_SWITCH: ${{ vars.KILL_SWITCH }}
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: ${{ secrets.TRADING_GIST_ID }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NOTIFY_EMAILS: ${{ secrets.NOTIFY_EMAILS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PROFIT_PROTECTION: ${{ vars.PROFIT_PROTECTION }}
+          REENTRY_COOLDOWN_HOURS: ${{ vars.REENTRY_COOLDOWN_HOURS }}
+          PP_BE_ATR: ${{ vars.PP_BE_ATR }}
+          PP_TRAIL_ATR: ${{ vars.PP_TRAIL_ATR }}
+          PP_TRAIL_DIST_ATR: ${{ vars.PP_TRAIL_DIST_ATR }}
+          PP_HARD_STOP_ATR: ${{ vars.PP_HARD_STOP_ATR }}
+          PP_BE_FEE_PCT: ${{ vars.PP_BE_FEE_PCT }}
+          DAILY_SLOW_EXIT: ${{ vars.DAILY_SLOW_EXIT }}
+          DAILY_EXIT_BAR_HOURS: ${{ vars.DAILY_EXIT_BAR_HOURS }}
+          DAILY_EXIT_OSC_THR: ${{ vars.DAILY_EXIT_OSC_THR }}
+          DAILY_EXIT_TREND_HOURS: ${{ vars.DAILY_EXIT_TREND_HOURS }}
+          DAILY_EXIT_TREND: ${{ vars.DAILY_EXIT_TREND }}
+          DAILY_EXIT_CONFIRM_BARS: ${{ vars.DAILY_EXIT_CONFIRM_BARS }}
