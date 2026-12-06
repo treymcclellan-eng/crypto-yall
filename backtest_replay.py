@@ -65,6 +65,9 @@ class Rules:
     max_hold_h: float = 0.0         # time stop (0 = off)
     pp: dict = field(default_factory=dict)   # overrides for profit-protection settings
     vol_size: bool = False          # scale size so each trade risks about the same $ at the hard stop
+    rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
+                                    # opposite side; "away" = signal leaves our side (flat or opposite);
+                                    # add "_trend" to also require price on the other side of its trend average
 
 
 @dataclass
@@ -167,6 +170,18 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
             if s["signal"] != p.side and not rules.trail_only and held_h >= rules.min_hold_h:
                 close(t, ts, s["price"], "signal")
                 continue
+            if rules.trail_only and rules.rev_mode and held_h >= rules.min_hold_h:
+                sg = s["signal"]
+                hit = (sg == -p.side) if rules.rev_mode.startswith("opp") else (sg != p.side)
+                if hit and rules.rev_mode.endswith("_trend") and t in trend_up:
+                    up = trend_up[t].iloc[ti]
+                    hit = (not pd.isna(up)) and ((up < 0.5) if p.side == 1 else (up > 0.5))
+                if hit:
+                    side = p.side
+                    close(t, ts, s["price"], "reversal exit")
+                    blocked[t] = side
+                    protect_closed.add(t)
+                    continue
             if rules.protect:
                 reason = pp.check_exit(t, {"size": p.side * p.size, "entry_px": p.entry}, s,
                                        {"peak": p.peak, "side": p.side}, None, cfg)
