@@ -262,6 +262,8 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
     df = pd.DataFrame(trades, columns=["coin", "side", "open", "close", "entry", "exit",
                                        "pnl", "reason", "hours"])
     df.attrs["open_pnl"] = open_pnl
+    df.attrs["open_positions"] = [{"coin": SHORT[t], "side": "long" if p.side == 1 else "short",
+                                   "open": p.t_open, "entry": p.entry} for t, p in pos.items()]
     return df
 
 
