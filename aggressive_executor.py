@@ -24,6 +24,7 @@ import datetime as dt
 import requests
 
 import profit_protection
+import halt_guard
 import slow_mode
 
 from intraday_data_loader import fetch_all_intraday, HL_SYMBOL_MAP
@@ -373,20 +374,16 @@ def main():
     state = load_state()
     equity = get_account_equity(info, address)
     threshold = float(os.environ.get("AGGRESSIVE_DD_PCT", "3"))
+    today = dt.date.today().isoformat()
+    was_halted = state.get("halted_today") == today
     halted, state_update = check_daily_drawdown(state, equity, threshold)
     state.update(state_update)
-
-    if halted:
-        msg = f"Aggressive halted: {state_update.get('halt_reason')}"
-        print(msg)
-        _send_email([], msg)
-        save_state(state)
-        sys.exit(0)
-
-    today = dt.date.today().isoformat()
-    if state.get("halted_today") == today:
-        print(f"Already halted today: {state.get('halt_reason')}")
-        sys.exit(0)
+    entries_halted = halted or was_halted
+    if entries_halted:
+        print(f"Entries halted today: {state.get('halt_reason')} — exits and stops still run")
+        if halted and not was_halted:     # one email, when it first trips
+            _send_email([], f"Aggressive: new entries halted — {state_update.get('halt_reason')}. "
+                            "Exits and stops still run.")
 
     slow = slow_mode.settings() if slow_mode.enabled() else None
     if slow:
@@ -444,6 +441,8 @@ def main():
                             all_open_positions=open_positions,
                             extra_exits=extra_exits, blocked=blocked,
                             cooldown=cooldowns, slow=slow, time_exits=time_stop)
+    if entries_halted:
+        trades = halt_guard.exits_only(trades)
     trades = apply_exposure_cap(trades, open_positions, equity, info)
     print("Signals: " + profit_protection.summarize_signals(
         signals, HL_SYMBOL_MAP, open_positions, blocked, cooldowns))

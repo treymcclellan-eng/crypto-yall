@@ -29,6 +29,7 @@ from eth_account import Account
 
 import profit_protection
 import daily_guard
+import halt_guard
 from hyperliquid.info import Info
 from hyperliquid.exchange import Exchange
 from hyperliquid.utils import constants
@@ -862,21 +863,17 @@ def _daily_main():
     state = load_trading_state()
     equity = get_account_equity(info, address)
     dd_threshold = float(os.environ.get("DAILY_DD_PCT", "5"))
+    today = dt.date.today().isoformat()
+    was_halted = state.get("halted_today") == today
     halted, state_update = check_daily_drawdown(state, equity, dd_threshold)
     state.update(state_update)
-
-    if halted:
-        msg = f"Daily drawdown triggered — halting today. {state_update.get('halt_reason')}"
-        print(msg)
-        send_execution_notifications([], msg)
-        save_trading_state(state)
-        sys.exit(0)
-
-    # Check if already halted today
-    today = dt.date.today().isoformat()
-    if state.get("halted_today") == today:
-        print(f"Already halted today: {state.get('halt_reason')}")
-        sys.exit(0)
+    entries_halted = halted or was_halted
+    if entries_halted:
+        print(f"Entries halted today: {state.get('halt_reason')} — exits and stops still run")
+        if halted and not was_halted:     # one email, when it first trips
+            send_execution_notifications(
+                [], f"Daily bot: new entries halted — {state_update.get('halt_reason')}. "
+                    "Exits and stops still run.")
 
     # Compute signals and decide trades
     signals = compute_all_signals()
@@ -935,6 +932,8 @@ def _daily_main():
             print(f"Daily guard: not opening {coin} — {why}")
         trades = [t for t in trades
                   if not (t["action"] in ("open_long", "open_short") and t["hl_coin"] in vetoes)]
+    if entries_halted:
+        trades = halt_guard.exits_only(trades)
     trades = apply_exposure_cap(trades, open_positions, equity, info)
     print("Signals: " + profit_protection.summarize_signals(
         signals, HL_TICKER_MAP, open_positions, blocked, cooldowns))
