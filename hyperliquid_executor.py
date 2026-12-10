@@ -221,23 +221,39 @@ def _positions_from_fills(info, address: str) -> dict:
         print(f"WARNING: could not read fills for position cross-check: {e}")
         return out
 
-    latest = {}
+    by_coin = {}
     for f in fills:
         coin = f.get("coin")
         if not coin or coin.startswith("@") or "/" in coin:
             continue  # spot fills
-        key = (int(f.get("time", 0)), int(f.get("tid", 0)))
-        if coin not in latest or key > latest[coin][0]:
-            latest[coin] = (key, f)
+        by_coin.setdefault(coin, []).append(f)
 
-    for coin, (_, f) in latest.items():
-        start = float(f.get("startPosition", 0))
-        sz = float(f["sz"])
-        after = round(start + sz if f.get("side") == "B" else start - sz, 8)
+    def after_of(f):
+        start, sz = float(f.get("startPosition", 0)), float(f["sz"])
+        return round(start + sz if f.get("side") == "B" else start - sz, 8)
+
+    for coin, fl in by_coin.items():
+        # One order often fills in several chunks stamped with the SAME time. The
+        # trade ids of those chunks are not guaranteed to be in execution order, so
+        # "the fill with the biggest tid" can be a middle chunk and leave a phantom
+        # remainder (a manual close of VVV/NEAR looked like -8.62 VVV / -99.7 NEAR
+        # still open). Take all fills at the latest timestamp and follow the chain
+        # (each fill starts where the previous one ended); the chain's end is the
+        # position now.
+        t_latest = max(int(f.get("time", 0)) for f in fl)
+        group = [f for f in fl if int(f.get("time", 0)) == t_latest]
+        starts = {round(float(f.get("startPosition", 0)), 8) for f in group}
+        ends = [after_of(f) for f in group if after_of(f) not in starts]
+        if len(ends) == 1:
+            after = ends[0]
+        else:  # no clean chain (or several): previous behaviour
+            f = max(group, key=lambda g: int(g.get("tid", 0)))
+            after = after_of(f)
+        f_last = max(group, key=lambda g: int(g.get("tid", 0)))
         if abs(after) > 1e-9:
             out[coin] = {
                 "size": after,  # signed: + long, - short
-                "entry_px": float(f.get("px", 0)),
+                "entry_px": float(f_last.get("px", 0)),
                 "unrealized_pnl": 0.0,
                 "source": "fills",
             }
