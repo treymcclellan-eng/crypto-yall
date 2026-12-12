@@ -65,6 +65,8 @@ class Rules:
     max_hold_h: float = 0.0         # time stop (0 = off)
     pp: dict = field(default_factory=dict)   # overrides for profit-protection settings
     vol_size: bool = False          # scale size so each trade risks about the same $ at the hard stop
+    tp_atr: float = 0.0             # partial take-profit: when best profit reaches this many ATRs ...
+    tp_frac: float = 0.5            # ... close this fraction of the position (once), the rest keeps running
     rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
                                     # opposite side; "away" = signal leaves our side (flat or opposite);
                                     # add "_trend" to also require price on the other side of its trend average
@@ -79,6 +81,7 @@ class Pos:
     peak: float
     pyramids: int = 0
     fresh: bool = True
+    tp_done: bool = False
 
 
 def resample(df: pd.DataFrame, factor: int) -> pd.DataFrame:
@@ -144,6 +147,19 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                        "hours": (ts - p.t_open).total_seconds() / 3600})
         last_close[t] = (ts, p.side)
 
+    def partial_close(t, ts, px, frac, reason):
+        p = pos[t]
+        qty = p.size * frac
+        exit_px = fill_px(px, p.side == -1)
+        gross = p.side * (exit_px - p.entry) * qty
+        fees = FEE * (p.entry * qty) + FEE * (exit_px * qty)
+        trades.append({"coin": SHORT[t], "side": "long" if p.side == 1 else "short",
+                       "open": p.t_open, "close": ts, "entry": p.entry, "exit": exit_px,
+                       "pnl": gross - fees, "reason": reason,
+                       "hours": (ts - p.t_open).total_seconds() / 3600})
+        p.size -= qty
+        p.tp_done = True
+
     for ti, ts in enumerate(idx):
         rows = {t: d.iloc[ti] for t, d in coins.items() if not math.isnan(d["close"].iloc[ti])}
         if not rows:
@@ -182,6 +198,10 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                     blocked[t] = side
                     protect_closed.add(t)
                     continue
+            if rules.tp_atr and not p.tp_done and s["atr"] > 0:
+                tp_px = p.entry + p.side * rules.tp_atr * s["atr"]
+                if (p.side == 1 and p.peak >= tp_px) or (p.side == -1 and p.peak <= tp_px):
+                    partial_close(t, ts, tp_px, rules.tp_frac, "partial take-profit")
             if rules.protect:
                 reason = pp.check_exit(t, {"size": p.side * p.size, "entry_px": p.entry}, s,
                                        {"peak": p.peak, "side": p.side}, None, cfg)
