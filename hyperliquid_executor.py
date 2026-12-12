@@ -20,6 +20,7 @@ Required environment variables:
 
 import json
 import os
+import time
 import sys
 import datetime as dt
 from decimal import Decimal, ROUND_DOWN
@@ -126,11 +127,31 @@ def get_client():
 
     base_url = constants.TESTNET_API_URL if is_testnet else constants.MAINNET_API_URL
     wallet = Account.from_key(priv_key)
-    info = Info(base_url, skip_ws=True)
-    account_address = _resolve_account_address(info, wallet.address, account_address.strip())
-    exchange = Exchange(wallet, base_url, account_address=account_address)
 
-    return info, exchange, account_address
+    def _connect():
+        info = Info(base_url, skip_ws=True)
+        addr = _resolve_account_address(info, wallet.address, account_address.strip())
+        exchange = Exchange(wallet, base_url, account_address=addr)
+        return info, exchange, addr
+
+    return _with_retries(_connect, "Hyperliquid client init")
+
+
+def _with_retries(fn, what, delays=(5, 10, 20, 40), sleep=time.sleep):
+    """Call fn(); on any error wait and try again (default 5 tries, ~75 s total).
+
+    Hyperliquid's front door (CloudFront) briefly answers 429 or 504 now and then.
+    One such blip used to end the whole run and send a failure email; retrying a
+    few times rides it out. The last error is raised if every try fails.
+    """
+    for i in range(len(delays) + 1):
+        try:
+            return fn()
+        except Exception as e:
+            if i == len(delays):
+                raise
+            print(f"{what} failed ({str(e)[:120]}); retry {i + 1}/{len(delays)} in {delays[i]}s")
+            sleep(delays[i])
 
 
 def _resolve_account_address(info, signer_address: str, configured: str) -> str:
