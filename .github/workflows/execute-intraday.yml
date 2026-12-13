@@ -34,6 +34,9 @@ jobs:
           INTRADAY_SLOW_OSC_THR: ${{ vars.INTRADAY_SLOW_OSC_THR }}
           INTRADAY_SLOW_TREND_HOURS: ${{ vars.INTRADAY_SLOW_TREND_HOURS }}
           INTRADAY_SLOW_MAX_SAME_DIR: ${{ vars.INTRADAY_SLOW_MAX_SAME_DIR }}
+          PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
+          PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
+          PULLBACK_BARS: ${{ vars.PULLBACK_BARS }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           INTRADAY_GIST_ID: ${{ secrets.INTRADAY_GIST_ID }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

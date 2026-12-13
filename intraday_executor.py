@@ -139,6 +139,12 @@ def compute_intraday_signals(state: dict | None = None) -> dict:
                     sig_df, slow["trend_hours"], slow["bar_hours"])
                 slow_mode.apply_bar_freshness(
                     current[ticker], str(sig_df.index[-1]), last_seen, ticker)
+                if (slow_mode.pullback_enabled()
+                        and last_seen.get(ticker) != current[ticker]["bar_ts"]
+                        and current[ticker]["action"] in ("hold_long", "hold_short")):
+                    pb = slow_mode.pullback_side(sig_df, sig, slow_mode.pullback_settings())
+                    if pb:
+                        current[ticker]["pullback"] = pb
         except Exception as e:
             print(f"Error on {ticker}: {e}")
 
@@ -218,6 +224,11 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
         if hl_coin in extra_exits:
             continue  # just closed by a protective exit this run
         action = info["action"]
+        pullback = info.get("pullback")
+        if pullback == 1 and action == "hold_long":
+            action = "buy"            # pullback entry into a running signal (slow_mode.pullback_side)
+        elif pullback == -1 and action == "hold_short":
+            action = "enter_short"
         if slow is not None and info.get("trend_up") is not None:
             # slow mode trend gate: longs only above the trend average, shorts only below
             if action == "buy" and not info["trend_up"]:
@@ -228,7 +239,7 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
         # says we should be holding but we have no position.
         if action in ("buy",) and blocked.get(hl_coin) != 1 \
                 and not profit_protection.in_cooldown(cooldown, hl_coin, 1):
-            reason = "buy signal" if action == "buy" else "sync to hold_long"
+            reason = ("pullback entry" if pullback else "buy signal") if action == "buy" else "sync to hold_long"
             candidates.append({
                 "ticker": ticker, "hl_coin": hl_coin,
                 "action": "open_long", "side": "long",
@@ -237,7 +248,7 @@ def decide_trades(signals: dict, open_positions: dict, max_positions: int,
             })
         elif action in ("enter_short",) and blocked.get(hl_coin) != -1 \
                 and not profit_protection.in_cooldown(cooldown, hl_coin, -1):
-            reason = "enter_short signal" if action == "enter_short" else "sync to hold_short"
+            reason = ("pullback entry" if pullback else "enter_short signal") if action == "enter_short" else "sync to hold_short"
             candidates.append({
                 "ticker": ticker, "hl_coin": hl_coin,
                 "action": "open_short", "side": "short",
