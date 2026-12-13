@@ -26,6 +26,10 @@ Settings (GitHub repo Variables, all optional):
     PP_TRAIL_DIST_ATR   trailing distance from best price, in ATRs  (default 1.0)
     PP_HARD_STOP_ATR    hard stop distance from entry, in ATRs; 0 = off (default 3.0)
     PP_BE_FEE_PCT       fee buffer for break-even exit, % of entry  (default 0.1)
+
+One bot can override these without touching the others: the aggressive bot reads AGG_PP_BE_ATR,
+AGG_PP_TRAIL_ATR, AGG_PP_TRAIL_DIST_ATR, AGG_PP_HARD_STOP_ATR and AGG_PP_BE_FEE_PCT first and falls back to
+the PP_* value for any that is not set (see apply_overrides).
 """
 
 import math
@@ -44,6 +48,21 @@ def _env_float(name: str, default: float) -> float:
     except ValueError:
         print(f"WARNING: {name}={raw!r} is not a number; using default {default}")
         return default
+
+
+PP_NAMES = ("PP_BE_ATR", "PP_TRAIL_ATR", "PP_TRAIL_DIST_ATR", "PP_HARD_STOP_ATR", "PP_BE_FEE_PCT")
+
+
+def apply_overrides(prefix: str) -> list[str]:
+    """Let one bot use its own protection numbers: for each PP_X, if <prefix>PP_X is set (not blank), copy it
+    over PP_X for this process only. Returns the names overridden. Call once at the start of that bot's run."""
+    done = []
+    for name in PP_NAMES:
+        raw = os.environ.get(prefix + name)
+        if raw is not None and str(raw).strip() != "":
+            os.environ[name] = str(raw).strip()
+            done.append(name)
+    return done
 
 
 def enabled() -> bool:

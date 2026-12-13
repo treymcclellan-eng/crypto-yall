@@ -154,7 +154,7 @@ def compute_aggressive_signals(state: dict | None = None) -> dict:
                 if (slow_mode.pullback_enabled()
                         and last_seen.get(ticker) != current[ticker]["bar_ts"]
                         and current[ticker]["action"] in ("hold_long", "hold_short")):
-                    pb = slow_mode.pullback_side(sig_df, sig, slow_mode.pullback_settings())
+                    pb = slow_mode.pullback_side(sig_df, sig, slow_mode.pullback_settings(slow["bar_hours"]))
                     if pb:
                         current[ticker]["pullback"] = pb
         except Exception as e:
@@ -370,6 +370,9 @@ def check_daily_drawdown(state: dict, equity: float, threshold: float) -> tuple[
 
 def main():
     print(f"Aggressive executor started at {dt.datetime.now(dt.UTC).isoformat()}")
+    pp_over = profit_protection.apply_overrides("AGG_")
+    if pp_over:
+        print(f"Aggressive profit-protection overrides in use: {profit_protection.settings()}")
 
     if kill_switch_off():
         print("Aggressive KILL_SWITCH is OFF — halting")

@@ -15,7 +15,7 @@ Enable with the GitHub repo Variable  AGGRESSIVE_MODE = slow
 Revert with AGGRESSIVE_MODE = classic (or delete the variable).
 
 Pullback entry (both slow-mode bots, OFF by default): PULLBACK_ENTRY = on, with optional
-PULLBACK_ATR 1.5 and PULLBACK_BARS 6. See pullback_side().
+PULLBACK_ATR 1.5 and PULLBACK_HOURS 24. See pullback_side().
 
 Optional Variables (defaults shown):
     SLOW_BAR_HOURS 2        SLOW_OSC_THR 0.25      SLOW_MAX_HOLD_H 72
@@ -76,10 +76,12 @@ def pullback_enabled() -> bool:
     return os.environ.get("PULLBACK_ENTRY", "off").strip().lower() == "on"
 
 
-def pullback_settings() -> dict:
-    """Defaults are what backtest_pullback.py favoured: a signal that started at most 6 bars (24h) ago,
-    price pulled back at least 1.5 ATR from its best point since, 4h bars."""
-    return {"atr": _f("PULLBACK_ATR", 1.5), "bars": int(_f("PULLBACK_BARS", 6))}
+def pullback_settings(bar_hours: float = 4.0) -> dict:
+    """Defaults are what backtest_pullback.py favoured: a signal that started at most 24 hours ago and price
+    pulled back at least 1.5 ATR from its best point since. The window is set in hours (PULLBACK_HOURS) so it
+    means the same on any bar size; "bars" is that window in bars of the bot's slow mode."""
+    hours = _f("PULLBACK_HOURS", 24.0)
+    return {"atr": _f("PULLBACK_ATR", 1.5), "hours": hours, "bars": max(1, int(round(hours / bar_hours)))}
 
 
 def pullback_side(bars: pd.DataFrame, sig: pd.DataFrame, cfg: dict) -> int:

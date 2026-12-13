@@ -142,7 +142,7 @@ def compute_intraday_signals(state: dict | None = None) -> dict:
                 if (slow_mode.pullback_enabled()
                         and last_seen.get(ticker) != current[ticker]["bar_ts"]
                         and current[ticker]["action"] in ("hold_long", "hold_short")):
-                    pb = slow_mode.pullback_side(sig_df, sig, slow_mode.pullback_settings())
+                    pb = slow_mode.pullback_side(sig_df, sig, slow_mode.pullback_settings(slow["bar_hours"]))
                     if pb:
                         current[ticker]["pullback"] = pb
         except Exception as e:
