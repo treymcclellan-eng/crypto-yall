@@ -69,6 +69,8 @@ class Rules:
     tp_frac: float = 0.5            # ... close this fraction of the position (once), the rest keeps running
     late_bars: int = 0              # late entry: also enter a signal that started up to this many bars ago ...
     late_atr: float = 1.0           # ... if price has moved no more than this many ATRs our way since it started
+    pb_atr: float = 0.0             # pullback entry: enter a running signal after price pulled back this many ATRs ...
+    pb_bars: int = 12               # ... from its best point since the signal started (within this many bars), and ticks back our way
     rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
                                     # opposite side; "away" = signal leaves our side (flat or opposite);
                                     # add "_trend" to also require price on the other side of its trend average
@@ -234,9 +236,14 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
 
         for t, s in sigs.items():
             if s["action"] in ("buy", "enter_short"):
-                ep[t] = {"ti": ti, "px": s["price"], "side": 1 if s["action"] == "buy" else -1, "used": False}
+                side0 = 1 if s["action"] == "buy" else -1
+                ep[t] = {"ti": ti, "px": s["price"], "side": side0, "used": False, "ext": s["price"]}
             elif s["signal"] == 0:
                 ep.pop(t, None)
+            elif t in ep:
+                e = ep[t]
+                x = s["high"] if e["side"] == 1 else s["low"]
+                e["ext"] = max(e["ext"], x) if e["side"] == 1 else min(e["ext"], x)
         for t in pos:
             if t in ep:
                 ep[t]["used"] = True
@@ -256,6 +263,18 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                     side = e["side"]
                     moved = side * (s["price"] - e["px"])
                     if not (0 < ti - e["ti"] <= rules.late_bars) or s["atr"] <= 0 or moved > rules.late_atr * s["atr"]:
+                        continue
+                elif rules.pb_atr and t in ep and not ep[t]["used"] and s["signal"] == ep[t]["side"]:
+                    e = ep[t]
+                    side = e["side"]
+                    if not (0 < ti - e["ti"] <= rules.pb_bars) or s["atr"] <= 0:
+                        continue
+                    prev = coins[t]["close"].iloc[ti - 1]
+                    depth = side * (e["ext"] - s["price"])
+                    ok = (depth >= rules.pb_atr * s["atr"]                          # pulled back enough
+                          and side * (s["price"] - e["px"]) > -0.5 * s["atr"]       # but the move has not failed
+                          and not math.isnan(prev) and side * (s["price"] - prev) > 0)   # and ticks back our way
+                    if not ok:
                         continue
                 else:
                     continue
