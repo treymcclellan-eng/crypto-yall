@@ -26,6 +26,7 @@ import requests
 import profit_protection
 import halt_guard
 import slow_mode
+import extra_coins
 
 from intraday_data_loader import fetch_all_intraday, HL_SYMBOL_MAP
 from intraday_strategy import generate_intraday_signals, classify_intraday_signal
@@ -46,6 +47,7 @@ from hyperliquid_executor import (
 from backtester import get_asset_profile
 
 
+INTRA_ASSETS = {**ASSETS, **extra_coins.selected()}     # optional extra coins (EXTRA_COINS variable)
 STATE_FILENAME = "intraday_state.json"
 POSITION_SIZE_PCT = 0.01
 
@@ -96,12 +98,12 @@ def compute_intraday_signals(state: dict | None = None) -> dict:
     see slow_mode.py.
     """
     slow = slow_mode.intraday_settings() if slow_mode.intraday_enabled() else None
-    all_data = fetch_all_intraday(list(ASSETS.keys()), interval="1h",
+    all_data = fetch_all_intraday(list(INTRA_ASSETS.keys()), interval="1h",
                                   lookback_hours=1000 if slow is None else 1400)
     last_seen = (state or {}).get("slow_bars", {})
     current = {}
 
-    for ticker in ASSETS:
+    for ticker in INTRA_ASSETS:
         try:
             df = all_data.get(ticker)
             if df is None or df.empty or len(df) < 50:
@@ -365,7 +367,7 @@ def main():
     mids = info.all_mids()
     available = set(mids.keys())
     signals = {t: s for t, s in signals.items() if HL_SYMBOL_MAP[t] in available}
-    skipped = [t for t in ASSETS if t not in signals]
+    skipped = [t for t in INTRA_ASSETS if t not in signals]
     if skipped:
         print(f"Skipping unavailable assets on this env: {skipped}")
 
