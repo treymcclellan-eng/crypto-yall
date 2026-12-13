@@ -67,6 +67,8 @@ class Rules:
     vol_size: bool = False          # scale size so each trade risks about the same $ at the hard stop
     tp_atr: float = 0.0             # partial take-profit: when best profit reaches this many ATRs ...
     tp_frac: float = 0.5            # ... close this fraction of the position (once), the rest keeps running
+    late_bars: int = 0              # late entry: also enter a signal that started up to this many bars ago ...
+    late_atr: float = 1.0           # ... if price has moved no more than this many ATRs our way since it started
     rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
                                     # opposite side; "away" = signal leaves our side (flat or opposite);
                                     # add "_trend" to also require price on the other side of its trend average
@@ -130,6 +132,7 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
 
     pos: dict[str, Pos] = {}
     blocked: dict[str, int] = {}
+    ep: dict[str, dict] = {}            # coin -> current signal episode {ti, px, side, used}
     last_close: dict[str, tuple] = {}   # coin -> (time, side closed)
     trades = []
 
@@ -229,6 +232,15 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
             pcts = [hs * v["atr"] / v["price"] for v in sigs.values() if v["atr"] > 0 and v["price"] > 0]
             ref_pct = float(np.median(pcts)) if pcts else None
 
+        for t, s in sigs.items():
+            if s["action"] in ("buy", "enter_short"):
+                ep[t] = {"ti": ti, "px": s["price"], "side": 1 if s["action"] == "buy" else -1, "used": False}
+            elif s["signal"] == 0:
+                ep.pop(t, None)
+        for t in pos:
+            if t in ep:
+                ep[t]["used"] = True
+
         slots = rules.max_positions - len(pos)
         if slots > 0:
             n_long = sum(1 for p in pos.values() if p.side == 1)
@@ -237,9 +249,16 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
             for t, s in sigs.items():
                 if t in pos or t in protect_closed or SHORT[t] in rules.exclude:
                     continue
-                if s["action"] not in ("buy", "enter_short"):
+                if s["action"] in ("buy", "enter_short"):
+                    side = 1 if s["action"] == "buy" else -1
+                elif rules.late_bars and t in ep and not ep[t]["used"] and s["signal"] == ep[t]["side"]:
+                    e = ep[t]
+                    side = e["side"]
+                    moved = side * (s["price"] - e["px"])
+                    if not (0 < ti - e["ti"] <= rules.late_bars) or s["atr"] <= 0 or moved > rules.late_atr * s["atr"]:
+                        continue
+                else:
                     continue
-                side = 1 if s["action"] == "buy" else -1
                 if blocked.get(t) == side:
                     continue
                 if rules.trend_bars and t in trend_up:
@@ -269,6 +288,8 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                     if a > 0:
                         mult *= float(np.clip(ref_pct / (hs * a / price), 0.4, 2.5))
                 pos[t] = Pos(side=side, size=NOTIONAL * mult / px, entry=px, t_open=ts, peak=px)
+                if t in ep:
+                    ep[t]["used"] = True
                 slots -= 1
                 if side == 1:
                     n_long += 1
