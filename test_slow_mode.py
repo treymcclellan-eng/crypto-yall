@@ -92,6 +92,29 @@ def test_time_exits():
     assert list(out) == ["BTC"]
 
 
+def test_two_hour_pullback_compute_and_overrides():
+    """Aggressive bot on 2h bars, threshold 1.0, pullback on, with its own protection numbers."""
+    import profit_protection as pp
+    df = candles(3000)
+    ae.fetch_all_intraday = lambda tickers, interval, lookback_hours: {t: df for t in tickers}
+    env = {"AGGRESSIVE_MODE": "slow", "SLOW_BAR_HOURS": "2", "SLOW_OSC_THR": "1.0", "PULLBACK_ENTRY": "on",
+           "PP_BE_ATR": "0.6", "AGG_PP_BE_ATR": "1.2", "AGG_PP_HARD_STOP_ATR": "6"}
+    saved = {k: os.environ.get(k) for k in list(env) + ["PP_HARD_STOP_ATR"]}
+    os.environ.update(env)
+    try:
+        assert slow_mode.settings()["bar_hours"] == 2.0 and slow_mode.pullback_settings(2.0)["bars"] == 12
+        s = ae.compute_aggressive_signals({})
+        assert s and all("trend_up" in v for v in s.values())
+        pp.apply_overrides("AGG_")
+        cfg = pp.settings()
+        assert cfg["be_atr"] == 1.2 and cfg["hard_stop_atr"] == 6.0
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):

@@ -65,11 +65,32 @@ def test_settings_switch():
     assert not slow_mode.pullback_enabled()
     os.environ["PULLBACK_ENTRY"] = "on"
     assert slow_mode.pullback_enabled()
-    assert slow_mode.pullback_settings() == {"atr": 1.5, "bars": 6}
-    os.environ["PULLBACK_ATR"] = "1.0"; os.environ["PULLBACK_BARS"] = "12"
-    assert slow_mode.pullback_settings() == {"atr": 1.0, "bars": 12}
-    for k in ("PULLBACK_ENTRY", "PULLBACK_ATR", "PULLBACK_BARS"):
+    assert slow_mode.pullback_settings(4.0) == {"atr": 1.5, "hours": 24.0, "bars": 6}      # same as before on 4h bars
+    assert slow_mode.pullback_settings(2.0)["bars"] == 12 and slow_mode.pullback_settings(1.0)["bars"] == 24
+    os.environ["PULLBACK_ATR"] = "1.0"; os.environ["PULLBACK_HOURS"] = "12"
+    assert slow_mode.pullback_settings(2.0) == {"atr": 1.0, "hours": 12.0, "bars": 6}
+    for k in ("PULLBACK_ENTRY", "PULLBACK_ATR", "PULLBACK_HOURS"):
         os.environ.pop(k, None)
+
+
+def test_aggressive_protection_overrides():
+    import profit_protection as pp
+    keys = [p for n in pp.PP_NAMES for p in (n, "AGG_" + n)]
+    saved = {k: os.environ.pop(k, None) for k in keys}
+    try:
+        os.environ["PP_BE_ATR"] = "0.6"; os.environ["PP_TRAIL_ATR"] = "1.5"
+        assert pp.apply_overrides("AGG_") == []                       # nothing set -> shared values stay
+        assert pp.settings()["be_atr"] == 0.6
+        os.environ["AGG_PP_BE_ATR"] = "1.2"; os.environ["AGG_PP_HARD_STOP_ATR"] = "6"; os.environ["AGG_PP_TRAIL_ATR"] = " "
+        assert sorted(pp.apply_overrides("AGG_")) == ["PP_BE_ATR", "PP_HARD_STOP_ATR"]
+        s = pp.settings()
+        assert s["be_atr"] == 1.2 and s["hard_stop_atr"] == 6.0       # overridden
+        assert s["trail_atr"] == 1.5                                  # blank override ignored, shared value kept
+    finally:
+        for k in keys:
+            os.environ.pop(k, None)
+            if saved[k] is not None:
+                os.environ[k] = saved[k]
 
 
 def sig(action, signal, osc=0.5, trend=None, pullback=None):

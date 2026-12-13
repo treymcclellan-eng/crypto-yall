@@ -46,7 +46,12 @@ jobs:
           SLOW_MAX_SAME_DIR: ${{ vars.SLOW_MAX_SAME_DIR }}
           PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
           PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
-          PULLBACK_BARS: ${{ vars.PULLBACK_BARS }}
+          PULLBACK_HOURS: ${{ vars.PULLBACK_HOURS }}
+          AGG_PP_BE_ATR: ${{ vars.AGG_PP_BE_ATR }}
+          AGG_PP_TRAIL_ATR: ${{ vars.AGG_PP_TRAIL_ATR }}
+          AGG_PP_TRAIL_DIST_ATR: ${{ vars.AGG_PP_TRAIL_DIST_ATR }}
+          AGG_PP_HARD_STOP_ATR: ${{ vars.AGG_PP_HARD_STOP_ATR }}
+          AGG_PP_BE_FEE_PCT: ${{ vars.AGG_PP_BE_FEE_PCT }}
           REENTRY_COOLDOWN_HOURS: ${{ vars.REENTRY_COOLDOWN_HOURS }}
           PP_BE_ATR: ${{ vars.PP_BE_ATR }}
           PP_TRAIL_ATR: ${{ vars.PP_TRAIL_ATR }}

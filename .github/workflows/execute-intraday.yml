@@ -36,7 +36,7 @@ jobs:
           INTRADAY_SLOW_MAX_SAME_DIR: ${{ vars.INTRADAY_SLOW_MAX_SAME_DIR }}
           PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
           PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
-          PULLBACK_BARS: ${{ vars.PULLBACK_BARS }}
+          PULLBACK_HOURS: ${{ vars.PULLBACK_HOURS }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           INTRADAY_GIST_ID: ${{ secrets.INTRADAY_GIST_ID }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
