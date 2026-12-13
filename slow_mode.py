@@ -14,6 +14,9 @@ exits. Slow mode keeps the same strategy but:
 Enable with the GitHub repo Variable  AGGRESSIVE_MODE = slow
 Revert with AGGRESSIVE_MODE = classic (or delete the variable).
 
+Pullback entry (both slow-mode bots, OFF by default): PULLBACK_ENTRY = on, with optional
+PULLBACK_ATR 1.5 and PULLBACK_BARS 6. See pullback_side().
+
 Optional Variables (defaults shown):
     SLOW_BAR_HOURS 2        SLOW_OSC_THR 0.25      SLOW_MAX_HOLD_H 72
     SLOW_TREND_HOURS 120    SLOW_MAX_SAME_DIR 0 (0 = no cap)
@@ -66,6 +69,62 @@ def intraday_settings() -> dict:
         "trend_hours": _f("INTRADAY_SLOW_TREND_HOURS", 240.0),
         "max_same_dir": int(_f("INTRADAY_SLOW_MAX_SAME_DIR", 0)),
     }
+
+
+def pullback_enabled() -> bool:
+    """Pullback entry (both slow-mode bots): repo Variable PULLBACK_ENTRY = on (default off)."""
+    return os.environ.get("PULLBACK_ENTRY", "off").strip().lower() == "on"
+
+
+def pullback_settings() -> dict:
+    """Defaults are what backtest_pullback.py favoured: a signal that started at most 6 bars (24h) ago,
+    price pulled back at least 1.5 ATR from its best point since, 4h bars."""
+    return {"atr": _f("PULLBACK_ATR", 1.5), "bars": int(_f("PULLBACK_BARS", 6))}
+
+
+def pullback_side(bars: pd.DataFrame, sig: pd.DataFrame, cfg: dict) -> int:
+    """+1 / -1 if the running signal on the last closed bar qualifies for a pullback entry, else 0.
+
+    Same rules as the replay (backtest_replay.py, Rules.pb_atr): the signal started 1..cfg["bars"] bars ago;
+    since it started price pulled back at least cfg["atr"] ATRs from its best point (highest high for
+    a long, lowest low for a short); the move has not failed (price no more than 0.5 ATR beyond the
+    signal's start price against us); and the last bar closed back in our direction.
+    `bars` holds High/Low/Close of the closed bars, `sig` the Signal and ATR columns on the same index.
+    """
+    try:
+        sv = sig["Signal"].astype(int).to_numpy()
+        n = len(sv)
+        if n < 3:
+            return 0
+        side = int(sv[-1])
+        if side == 0:
+            return 0
+        i = n - 1
+        while i > 0 and sv[i - 1] == side:
+            i -= 1
+        if i == 0:
+            return 0                       # signal began before our data: start unknown
+        since = n - 1 - i
+        if not (1 <= since <= int(cfg["bars"])):
+            return 0
+        close = bars["Close"].to_numpy(dtype=float)
+        atr = float(sig["ATR"].iloc[-1])
+        if not (math.isfinite(atr) and atr > 0):
+            return 0
+        start_px = close[i]
+        if side == 1:
+            ext = max(start_px, float(bars["High"].iloc[i + 1:].max()))
+        else:
+            ext = min(start_px, float(bars["Low"].iloc[i + 1:].min()))
+        price, prev = close[-1], close[-2]
+        depth = side * (ext - price)
+        if (depth >= cfg["atr"] * atr
+                and side * (price - start_px) > -0.5 * atr
+                and side * (price - prev) > 0):
+            return side
+    except Exception as e:
+        print(f"pullback check skipped: {e}")
+    return 0
 
 
 def utc_now() -> pd.Timestamp:

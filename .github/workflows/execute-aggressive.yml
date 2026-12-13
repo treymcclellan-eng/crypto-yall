@@ -44,6 +44,9 @@ jobs:
           SLOW_MAX_HOLD_H: ${{ vars.SLOW_MAX_HOLD_H }}
           SLOW_TREND_HOURS: ${{ vars.SLOW_TREND_HOURS }}
           SLOW_MAX_SAME_DIR: ${{ vars.SLOW_MAX_SAME_DIR }}
+          PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
+          PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
+          PULLBACK_BARS: ${{ vars.PULLBACK_BARS }}
           REENTRY_COOLDOWN_HOURS: ${{ vars.REENTRY_COOLDOWN_HOURS }}
           PP_BE_ATR: ${{ vars.PP_BE_ATR }}
           PP_TRAIL_ATR: ${{ vars.PP_TRAIL_ATR }}
