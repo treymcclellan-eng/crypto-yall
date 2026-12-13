@@ -54,7 +54,9 @@ ASSET_PROFILES = {
     "mid_cap": {
         "label": "Mid Cap",
         "tickers": {"SOL-USD", "AVAX-USD", "LINK-USD", "SUI20947-USD", "XRP-USD",
-                    "ZEC-USD", "NEAR-USD", "HYPE32196-USD", "VVV-USD"},
+                    "ZEC-USD", "NEAR-USD", "HYPE32196-USD", "VVV-USD",
+                    # optional extras (extra_coins.py): sized like the other mid caps, not as large caps
+                    "LTC-USD", "XLM-USD", "UNI-USD", "TAO-USD", "HBAR-USD", "ONDO-USD"},
         "max_bull_leverage": 1.5,   # reduced leverage for volatile alts
         "allow_short": True,        # shorting enabled for mid caps
         "atr_mult": 4.0,           # wider trailing stop

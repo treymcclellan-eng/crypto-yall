@@ -26,6 +26,13 @@ HL_SYMBOL_MAP = {
     "NEAR-USD": "NEAR",
     "HYPE32196-USD": "HYPE",
     "VVV-USD": "VVV",
+    # Optional extras (traded only when the EXTRA_COINS variable names them; see extra_coins.py)
+    "LTC-USD": "LTC",
+    "XLM-USD": "XLM",
+    "UNI-USD": "UNI",
+    "TAO-USD": "TAO",
+    "HBAR-USD": "HBAR",
+    "ONDO-USD": "ONDO",
 }
 
 

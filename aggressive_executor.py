@@ -26,6 +26,7 @@ import requests
 import profit_protection
 import halt_guard
 import slow_mode
+import extra_coins
 
 from intraday_data_loader import fetch_all_intraday, HL_SYMBOL_MAP
 from aggressive_strategy import generate_aggressive_signals, classify_aggressive_signal
@@ -56,7 +57,9 @@ PYRAMID_SIZE_PCT = 0.005   # 0.5% extra per pyramid add (max 2 adds)
 # NOTE: close any open aggressive position in an excluded coin first, because the
 # bot stops managing (and stopping out) a coin once it is excluded.
 EXCLUDE_COINS = {c.strip().upper() for c in (os.environ.get("AGGRESSIVE_EXCLUDE") or "").split(",") if c.strip()}
-AGG_ASSETS = {t: n for t, n in ASSETS.items() if HL_SYMBOL_MAP.get(t, "").upper() not in EXCLUDE_COINS}
+EXTRA_ASSETS = extra_coins.selected()      # optional extra coins (EXTRA_COINS variable), see extra_coins.py
+AGG_ASSETS = {t: n for t, n in {**ASSETS, **EXTRA_ASSETS}.items()
+              if HL_SYMBOL_MAP.get(t, "").upper() not in EXCLUDE_COINS}
 
 
 # ── State persistence (separate Gist) ───────────────────────────────────────
@@ -370,6 +373,8 @@ def check_daily_drawdown(state: dict, equity: float, threshold: float) -> tuple[
 
 def main():
     print(f"Aggressive executor started at {dt.datetime.now(dt.UTC).isoformat()}")
+    if EXTRA_ASSETS:
+        print(f"Extra coins enabled: {sorted(t.split('-')[0] for t in EXTRA_ASSETS)}")
     pp_over = profit_protection.apply_overrides("AGG_")
     if pp_over:
         print(f"Aggressive profit-protection overrides in use: {profit_protection.settings()}")

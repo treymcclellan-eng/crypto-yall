@@ -34,6 +34,7 @@ jobs:
           INTRADAY_SLOW_OSC_THR: ${{ vars.INTRADAY_SLOW_OSC_THR }}
           INTRADAY_SLOW_TREND_HOURS: ${{ vars.INTRADAY_SLOW_TREND_HOURS }}
           INTRADAY_SLOW_MAX_SAME_DIR: ${{ vars.INTRADAY_SLOW_MAX_SAME_DIR }}
+          EXTRA_COINS: ${{ vars.EXTRA_COINS }}
           PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
           PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
           PULLBACK_HOURS: ${{ vars.PULLBACK_HOURS }}
