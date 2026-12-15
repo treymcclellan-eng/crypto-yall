@@ -11,6 +11,10 @@ on:
         description: Coin symbol (e.g. TAO)
         required: false
         default: TAO
+      setups:
+        description: "Setups 'bar_hours,threshold,cutoff,sma' separated by ; (default: live intraday and planned aggressive)"
+        required: false
+        default: "4,0.75,0.1,20;2,1.0,0.1,20"
 
 permissions:
   contents: write
@@ -32,7 +36,8 @@ jobs:
       - name: Run replay
         env:
           COIN: ${{ inputs.coin }}
-        run: python diag_coin.py --coin "${COIN:-TAO}" --out results
+          SETUPS: ${{ inputs.setups }}
+        run: python diag_coin.py --coin "${COIN:-TAO}" --setups "${SETUPS:-4,0.75,0.1,20}" --out results
 
       - name: Job summary
         run: cat results/report.md >> "$GITHUB_STEP_SUMMARY"

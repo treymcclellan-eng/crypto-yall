@@ -20,8 +20,17 @@ import slow_mode
 from intraday_strategy import generate_intraday_signals, classify_intraday_signal
 from intraday_data_loader import fetch_candles, HL_SYMBOL_MAP
 
-VIEWS = {"intraday bot, as live (4h bars, thr 0.75, 240h gate)": (4.0, 0.75, 240.0),
-         "aggressive bot, planned (2h bars, thr 1.0, 240h gate)": (2.0, 1.0, 240.0)}
+DEFAULT_SETUPS = "4,0.75,0.1,20;2,1.0,0.1,20"      # bar hours, threshold, filter cutoff, SMA length (;-separated)
+
+
+def parse_setups(text: str) -> list:
+    out = []
+    for part in (text or DEFAULT_SETUPS).split(";"):
+        part = part.strip()
+        if part:
+            bh, thr, cut, sma = [x.strip() for x in part.split(",")]
+            out.append((float(bh), float(thr), float(cut), int(sma)))
+    return out
 
 
 def get_30m(coin: str, synthetic: bool) -> pd.DataFrame:
@@ -35,9 +44,10 @@ def get_30m(coin: str, synthetic: bool) -> pd.DataFrame:
     return fetch_candles(ticker, interval="30m", lookback_hours=1400)
 
 
-def view(df30, bar_h, thr, trend_h, rows=48):
+def view(df30, bar_h, thr, trend_h, cutoff=0.1, sma=20, rows=60):
     bars = slow_mode.resample_closed(df30, bar_h)
-    sig = generate_intraday_signals(bars, allow_short=True, osc_upper=thr, osc_lower=-thr)
+    sig = generate_intraday_signals(bars, allow_short=True, osc_upper=thr, osc_lower=-thr,
+                                    bw_cutoff=cutoff, sma_period=sma)
     n = max(2, int(round(trend_h / bar_h)))
     ma = bars["Close"].rolling(n, min_periods=n // 2).mean()
     out = []
@@ -66,6 +76,8 @@ def view(df30, bar_h, thr, trend_h, rows=48):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--coin", default="TAO")
+    ap.add_argument("--setups", default=DEFAULT_SETUPS,
+                    help="';'-separated 'bar_hours,threshold,cutoff,sma' (default: live intraday and planned aggressive)")
     ap.add_argument("--synthetic", action="store_true")
     ap.add_argument("--out", default="results_diag")
     a = ap.parse_args()
@@ -79,15 +91,21 @@ def main():
          "(after being overbought), a LONG when osc crosses UP through -thr (after being oversold). "
          "'vs avg %' is the close relative to the 240h average (shorts need it negative, longs positive). "
          "A trade is only placed on the bar the signal first fires, on the first bot run after that bar closes.\n"]
-    for name, (bh, thr, th) in VIEWS.items():
-        d = view(df30, bh, thr, th)
-        d.to_csv(f"{a.out}/{coin}_{int(bh)}h.csv", index=False)
-        L += [f"## {name}\n", "| bar closed | close | osc | signal | 240h avg | vs avg % | action | note |",
+    for bh, thr, cut, sma in parse_setups(a.setups):
+        name = f"{int(bh) if bh == int(bh) else bh}h bars, threshold {thr:g}, filter cutoff {cut:g}, SMA {sma}, 240h gate"
+        d = view(df30, bh, thr, 240.0, cutoff=cut, sma=sma)
+        d.to_csv(f"{a.out}/{coin}_{bh:g}h_{cut:g}_{sma}.csv", index=False)
+        ev = d[d.action.isin(["enter_short", "buy", "sell_exit", "cover_short"])]
+        L += [f"## {name}\n", "Entries and exits in this window:\n", "| bar closed | close | action | note |", "|---|---:|---|---|"]
+        for _, x in ev.iterrows():
+            L.append(f"| {x['bar closed (Central)']} | {x.close:.2f} | {x.action} | {x.note} |")
+        L += ["", "<details><summary>Every bar</summary>\n",
+              "| bar closed | close | osc | signal | 240h avg | vs avg % | action | note |",
               "|---|---:|---:|---:|---:|---:|---|---|"]
         for _, x in d.iterrows():
             L.append(f"| {x['bar closed (Central)']} | {x.close:.2f} | {x.osc:+.2f} | {x.signal:+d} | {x.avg240:.2f} | "
                      f"{x['vs avg %']:+.1f} | {x.action} | {x.note} |")
-        L.append("")
+        L += ["", "</details>", ""]
     rep = "\n".join(L)
     open(f"{a.out}/report.md", "w").write(rep)
     print(rep)
