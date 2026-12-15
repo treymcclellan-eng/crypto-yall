@@ -36,6 +36,8 @@ jobs:
           INTRADAY_SLOW_MAX_SAME_DIR: ${{ vars.INTRADAY_SLOW_MAX_SAME_DIR }}
           EXTRA_COINS: ${{ vars.EXTRA_COINS }}
           PULLBACK_ENTRY: ${{ vars.PULLBACK_ENTRY }}
+          INTRADAY_OSC_CUTOFF: ${{ vars.INTRADAY_OSC_CUTOFF }}
+          INTRADAY_OSC_SMA: ${{ vars.INTRADAY_OSC_SMA }}
           PULLBACK_ATR: ${{ vars.PULLBACK_ATR }}
           PULLBACK_HOURS: ${{ vars.PULLBACK_HOURS }}
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
