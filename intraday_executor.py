@@ -117,7 +117,8 @@ def compute_intraday_signals(state: dict | None = None) -> dict:
                     continue
                 sig = generate_intraday_signals(
                     sig_df, allow_short=profile["allow_short"],
-                    osc_upper=slow["osc_thr"], osc_lower=-slow["osc_thr"])
+                    osc_upper=slow["osc_thr"], osc_lower=-slow["osc_thr"],
+                    bw_cutoff=slow["osc_cutoff"], sma_period=slow["osc_sma"])
             else:
                 sig = generate_intraday_signals(df, allow_short=profile["allow_short"])
 

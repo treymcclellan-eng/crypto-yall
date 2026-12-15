@@ -68,6 +68,9 @@ def intraday_settings() -> dict:
         "osc_thr": _f("INTRADAY_SLOW_OSC_THR", 0.75),
         "trend_hours": _f("INTRADAY_SLOW_TREND_HOURS", 240.0),
         "max_same_dir": int(_f("INTRADAY_SLOW_MAX_SAME_DIR", 0)),
+        # oscillator speed (replay: backtest_fastosc.py). Defaults 0.1 / 20 = unchanged behaviour.
+        "osc_cutoff": _f("INTRADAY_OSC_CUTOFF", 0.1),
+        "osc_sma": int(_f("INTRADAY_OSC_SMA", 20)),
     }
 
 
