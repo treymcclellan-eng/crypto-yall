@@ -1,0 +1,52 @@
+name: Stop Check Signals
+
+# Manual only. Prints what the slow-mode bots saw for one coin, bar by bar.
+# Places no orders and uses no secrets.
+# Results are committed to the `stop-check-results` branch (results/report.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      positions:
+        description: "Positions 'COIN:side:entry' separated by ; (e.g. BTC:short:44261;NEAR:short:2.2377)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run replay
+        env:
+          POSITIONS: ${{ inputs.positions }}
+        run: python stop_check.py --positions "$POSITIONS" --out results
+
+      - name: Job summary
+        run: cat results/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stop-check-results
+          path: results/
+
+      - name: Commit results to stop-check-results branch
+        run: |
+          git config user.name "backtest-bot"
+          git config user.email "backtest-bot@users.noreply.github.com"
+          git checkout --orphan stop-check-results
+          git rm -rf --cached . >/dev/null 2>&1 || true
+          git add -f results
+          git commit -m "Backtest results $(date -u +%Y-%m-%d_%H%M)"
+          git push --force origin stop-check-results
