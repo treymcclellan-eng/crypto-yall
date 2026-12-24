@@ -39,6 +39,7 @@ from hyperliquid_executor import (
     get_size_decimals,
     round_size,
     _parse_response,
+    error_text,
     _send_email,
     _send_telegram,
     close_position,
@@ -477,7 +478,7 @@ def main():
         size_mult = LARGE_CAP_SIZE_MULT if profile is ASSET_PROFILES["large_cap"] else 1.0
         result = execute_trade(info, exchange, trade, capital, leverage, size_mult)
         results.append(result)
-        print(f"  {result['ticker']} {result['action']}: {result.get('status')}")
+        print(f"  {result['ticker']} {result['action']}: {result.get('status')}{error_text(result)}")
 
         if result.get("status") == "filled":
             coin = result["hl_coin"]

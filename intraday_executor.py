@@ -39,6 +39,7 @@ from hyperliquid_executor import (
     get_size_decimals,
     round_size,
     _parse_response,
+    error_text,
     _send_email,
     _send_telegram,
     close_position,
@@ -413,7 +414,7 @@ def main():
         leverage = 2.0  # Fixed 2x for intraday; more conservative than daily
         result = execute_trade(info, exchange, trade, capital, leverage)
         results.append(result)
-        print(f"  {result['ticker']} {result['action']}: {result.get('status')}")
+        print(f"  {result['ticker']} {result['action']}: {result.get('status')}{error_text(result)}")
 
         if result.get("status") == "filled":
             coin = result["hl_coin"]
