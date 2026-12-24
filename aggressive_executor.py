@@ -39,6 +39,7 @@ from hyperliquid_executor import (
     get_size_decimals,
     round_size,
     _parse_response,
+    wallet_alert,
     error_text,
     _send_email,
     _send_telegram,
@@ -390,6 +391,7 @@ def main():
         print(f"Client init failed: {e}")
         _send_email([], f"AGGRESSIVE CLIENT INIT FAILED: {e}")
         sys.exit(1)
+    wallet_alert(info, address, notify=False)   # the intraday bot sends the email; this just logs it
 
     state = load_state()
     equity = get_account_equity(info, address)
