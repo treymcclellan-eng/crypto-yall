@@ -608,6 +608,13 @@ def execute_trade(info, exchange, trade: dict, capital: float, leverage: float) 
     return _parse_response(trade, resp, info, coin)
 
 
+def error_text(result: dict) -> str:
+    """' -- <exchange error>' for a failed trade, '' otherwise (so logs and emails say WHY an order failed)."""
+    if result.get("status") in ("filled", "skipped") or not result.get("error"):
+        return ""
+    return f" -- {str(result['error'])[:300]}"
+
+
 def _parse_response(trade: dict, resp: dict, info, coin: str) -> dict:
     """Extract fill info from Hyperliquid response."""
     result = {**trade}
@@ -713,7 +720,7 @@ def _send_email(results: list[dict], status_summary: str):
             <td style="padding:10px;border-bottom:1px solid #e1e4e8;color:{status_color};font-weight:bold;">{r.get('status', '?').upper()}</td>
             <td style="padding:10px;border-bottom:1px solid #e1e4e8;color:#1a1a1a;">{fill_sz}</td>
             <td style="padding:10px;border-bottom:1px solid #e1e4e8;color:#1a1a1a;">{fill_px}</td>
-            <td style="padding:10px;border-bottom:1px solid #e1e4e8;color:#1a1a1a;">{r.get('reason', '')}</td>
+            <td style="padding:10px;border-bottom:1px solid #e1e4e8;color:#1a1a1a;">{r.get('reason', '')}{('<br><b>Error:</b> ' + str(r['error'])[:300]) if r.get('status') == 'error' and r.get('error') else ''}</td>
         </tr>"""
 
     html = f"""
@@ -851,7 +858,7 @@ def guard_main():
         result = execute_trade(info, exchange, trade, capital, 1.0)
         results.append(result)
         print(f"  {result['ticker']} close: {result.get('status')} "
-              f"{result.get('fill_size', '')} @ {result.get('fill_price', '')}")
+              f"{result.get('fill_size', '')} @ {result.get('fill_price', '')}{error_text(result)}")
         if result.get("status") == "filled":
             owned_after.discard(coin)
             peaks.pop(coin, None)
@@ -983,7 +990,7 @@ def _daily_main():
         result = execute_trade(info, exchange, trade, capital, leverage)
         results.append(result)
         print(f"  {result['ticker']} {result['action']}: {result.get('status')} "
-              f"{result.get('fill_size', '')} @ {result.get('fill_price', '')}")
+              f"{result.get('fill_size', '')} @ {result.get('fill_price', '')}{error_text(result)}")
 
         # Update ownership on successful fills
         if result.get("status") == "filled":

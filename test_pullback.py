@@ -6,7 +6,7 @@ import pandas as pd
 he = types.ModuleType("hyperliquid_executor")
 he.ASSETS = {"BTC-USD": "BTC", "SOL-USD": "SOL", "AVAX-USD": "AVAX"}
 for n in ["get_client", "get_account_equity", "get_open_positions", "get_mid_price", "get_size_decimals",
-          "round_size", "_parse_response", "_send_email", "_send_telegram", "close_position", "apply_exposure_cap"]:
+          "round_size", "_parse_response", "error_text", "_send_email", "_send_telegram", "close_position", "apply_exposure_cap"]:
     setattr(he, n, lambda *a, **k: None)
 sys.modules["hyperliquid_executor"] = he
 bt = types.ModuleType("backtester")
