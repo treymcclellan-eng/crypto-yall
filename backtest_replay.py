@@ -71,6 +71,7 @@ class Rules:
     late_atr: float = 1.0           # ... if price has moved no more than this many ATRs our way since it started
     pb_atr: float = 0.0             # pullback entry: enter a running signal after price pulled back this many ATRs ...
     pb_bars: int = 12               # ... from its best point since the signal started (within this many bars), and ticks back our way
+    fixed_stop_pct: float = 0.0     # plain stop: close when price is this % against the entry (checked at the bar close)
     rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
                                     # opposite side; "away" = signal leaves our side (flat or opposite);
                                     # add "_trend" to also require price on the other side of its trend average
@@ -207,6 +208,12 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                 tp_px = p.entry + p.side * rules.tp_atr * s["atr"]
                 if (p.side == 1 and p.peak >= tp_px) or (p.side == -1 and p.peak <= tp_px):
                     partial_close(t, ts, tp_px, rules.tp_frac, "partial take-profit")
+            if rules.fixed_stop_pct and p.side * (s["price"] - p.entry) / p.entry <= -rules.fixed_stop_pct / 100:
+                side = p.side
+                close(t, ts, s["price"], "fixed stop")
+                blocked[t] = side
+                protect_closed.add(t)
+                continue
             if rules.protect:
                 reason = pp.check_exit(t, {"size": p.side * p.size, "entry_px": p.entry}, s,
                                        {"peak": p.peak, "side": p.side}, None, cfg)
