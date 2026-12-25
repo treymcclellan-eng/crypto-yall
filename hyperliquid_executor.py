@@ -137,6 +137,66 @@ def get_client():
     return _with_retries(_connect, "Hyperliquid client init")
 
 
+def check_api_wallet(info, signer: str, account: str, warn_days: float = 14, now_ms: float | None = None) -> dict:
+    """Is the API wallet that signs our orders still approved, and for how long?
+
+    Returns {"state": ok | expiring | missing | unknown, "days_left": float | None, "message": str}.
+    A wallet that has expired or been removed makes every order fail with "User or API Wallet ... does not exist"
+    while reads keep working, so this is checked up front. Never raises: if the lookup itself fails the state is
+    "unknown" and trading carries on.
+    """
+    try:
+        if signer.lower() == account.lower():
+            return {"state": "ok", "days_left": None, "message": "signing with the main wallet"}
+        agents = info.post("/info", {"type": "extraAgents", "user": account})
+    except Exception as e:
+        return {"state": "unknown", "days_left": None, "message": f"could not check the API wallet ({str(e)[:120]})"}
+    if not isinstance(agents, list):
+        return {"state": "unknown", "days_left": None, "message": "unexpected API wallet response"}
+    mine = [a for a in agents if str(a.get("address", "")).lower() == signer.lower()]
+    if not mine:
+        return {"state": "missing", "days_left": None,
+                "message": f"API wallet {signer} is NOT approved on account {account}: every order will be rejected. "
+                           f"Generate a new API wallet on Hyperliquid and update the HL_PRIVATE_KEY secret."}
+    until = mine[0].get("validUntil")
+    if until is None:
+        return {"state": "ok", "days_left": None, "message": "API wallet approved (no expiry reported)"}
+    now = now_ms if now_ms is not None else time.time() * 1000
+    days = (float(until) - now) / 86_400_000
+    if days <= 0:
+        return {"state": "missing", "days_left": days,
+                "message": f"API wallet {signer} EXPIRED {-days:.1f} days ago: every order will be rejected. "
+                           f"Generate a new API wallet and update the HL_PRIVATE_KEY secret."}
+    if days <= warn_days:
+        return {"state": "expiring", "days_left": days,
+                "message": f"API wallet {signer} expires in {days:.1f} days. Generate a new API wallet on Hyperliquid and "
+                           f"update the HL_PRIVATE_KEY secret before then."}
+    return {"state": "ok", "days_left": days, "message": f"API wallet approved, {days:.0f} days left"}
+
+
+def wallet_alert(info, account: str, notify: bool = False) -> dict:
+    """Print the API wallet status; with notify=True also email when action is needed.
+
+    Emails go out at most once a day (first half of the 14:00 UTC hour), so a two-week warning is not two weeks of
+    hourly emails and a lookup that misreads the API cannot flood the inbox. A real failure is also reported at
+    once by the failed-order email, which now includes the exchange's error text.
+    """
+    try:
+        signer = Account.from_key(os.environ["HL_PRIVATE_KEY"]).address
+    except Exception:
+        return {"state": "unknown", "days_left": None, "message": "no signing key"}
+    res = check_api_wallet(info, signer, account)
+    print(f"API wallet: {res['state']} - {res['message']}")
+    if notify and res["state"] in ("missing", "expiring"):
+        now = dt.datetime.utcnow()
+        if now.hour == 14 and now.minute < 30:
+            try:
+                _send_email([], f"ACTION NEEDED: {res['message']}", subject="[Crypto Y'all] ACTION NEEDED: API wallet")
+            except Exception as e:
+                print(f"could not send wallet alert: {e}")
+    return res
+
+
 def _with_retries(fn, what, delays=(5, 10, 20, 40), sleep=time.sleep):
     """Call fn(); on any error wait and try again (default 5 tries, ~75 s total).
 
@@ -695,7 +755,7 @@ def send_execution_notifications(results: list[dict], status_summary: str):
         print(f"Telegram send failed: {e}")
 
 
-def _send_email(results: list[dict], status_summary: str):
+def _send_email(results: list[dict], status_summary: str, subject: str | None = None):
     import smtplib
     from email.mime.text import MIMEText
     from email.mime.multipart import MIMEMultipart
@@ -734,7 +794,7 @@ def _send_email(results: list[dict], status_summary: str):
 
     msg = MIMEMultipart("alternative")
     summary = f"{len(results)} trade(s)" if results else "No trades"
-    msg["Subject"] = f"[Crypto Y'all] Execution: {summary}"
+    msg["Subject"] = subject or f"[Crypto Y'all] Execution: {summary}"
     msg["From"] = user
     msg["To"] = ", ".join(recipient_list)
     msg.attach(MIMEText(html, "html"))
