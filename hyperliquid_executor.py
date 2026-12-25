@@ -184,6 +184,9 @@ def _resolve_account_address(info, signer_address: str, configured: str) -> str:
     return configured
 
 
+_MODE_SLEEP = time.sleep
+
+
 def get_account_equity(info, address: str) -> float:
     """Total account value in USDC.
 
@@ -198,11 +201,19 @@ def get_account_equity(info, address: str) -> float:
                      for p in state.get("assetPositions", []))
 
     mode = ""
-    try:
-        resp = info.post("/info", {"type": "userAbstraction", "user": address})
-        mode = str(resp).lower()
-    except Exception as e:
-        print(f"WARNING: could not read account mode: {e}")
+    # A single odd answer here once made a unified account read as a standard one (equity ~$590 instead of ~$3,000),
+    # which tripped the drawdown halt for the whole day. Ask a few times before believing a non-unified answer.
+    for attempt in range(1, 4):
+        try:
+            resp = info.post("/info", {"type": "userAbstraction", "user": address})
+            mode = str(resp).lower()
+        except Exception as e:
+            print(f"WARNING: could not read account mode (try {attempt}/3): {e}")
+            mode = ""
+        if "unified" in mode or "portfolio" in mode:
+            break
+        if attempt < 3:
+            _MODE_SLEEP(2)
 
     spot_usdc = 0.0
     try:
@@ -218,6 +229,12 @@ def get_account_equity(info, address: str) -> float:
         equity = spot_usdc + unrealized
         print(f"Unified account: equity = spot USDC {spot_usdc:,.2f} + unrealized PnL "
               f"{unrealized:,.2f} = {equity:,.2f}")
+        return equity
+    if mode and spot_usdc > 3 * max(perp_value, 1.0) and spot_usdc > 100:
+        print(f"WARNING: account mode read as {mode[:40]!r} but spot USDC {spot_usdc:,.2f} dwarfs the perp balance "
+              f"{perp_value:,.2f}; treating it as a unified account")
+        equity = spot_usdc + unrealized
+        print(f"Unified account (inferred): equity = {equity:,.2f}")
         return equity
     if perp_value <= 0 and spot_usdc > 0:
         equity = spot_usdc + unrealized
