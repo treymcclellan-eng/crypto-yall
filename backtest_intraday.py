@@ -70,7 +70,7 @@ def build_market_i(raw, hours=1, **sig_kwargs):
                for i in range(len(s))]
         d = pd.DataFrame({"close": df["Close"], "high": df["High"], "low": df["Low"],
                           "atr": sig["ATR"], "osc": sig["TwoPole_Osc"], "signal": s,
-                          "pyr": 0, "action": act})
+                          "pyr": 0, "action": act, "vol": df["Volume"]})
         d["pyr_added"] = False
         mk["coins"][t] = d.iloc[br.WARMUP:].reindex(idx)
     return mk

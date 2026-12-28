@@ -71,6 +71,7 @@ class Rules:
     late_atr: float = 1.0           # ... if price has moved no more than this many ATRs our way since it started
     pb_atr: float = 0.0             # pullback entry: enter a running signal after price pulled back this many ATRs ...
     pb_bars: int = 12               # ... from its best point since the signal started (within this many bars), and ticks back our way
+    entry_filter: object = None     # optional callable (coin, side, bar_index) -> bool; False = skip this entry
     fixed_stop_pct: float = 0.0     # plain stop: close when price is this % against the entry (checked at the bar close)
     rev_mode: str = ""              # with trail_only: still exit on a signal reversal. "opp" = signal turns to the
                                     # opposite side; "away" = signal leaves our side (flat or opposite);
@@ -112,7 +113,7 @@ def build_market(raw: dict, factor: int = 1, **sig_kwargs) -> dict:
         d = pd.DataFrame({
             "close": df["Close"], "high": df["High"], "low": df["Low"],
             "atr": sig["ATR"], "osc": sig["TwoPole_Osc"], "signal": s,
-            "pyr": sig["Pyramid"].astype(int), "action": act,
+            "pyr": sig["Pyramid"].astype(int), "action": act, "vol": df["Volume"],
         })
         d["pyr_added"] = d["pyr"].diff().fillna(0) > 0
         mk["coins"][t] = d.iloc[WARMUP:].reindex(idx)
@@ -294,6 +295,8 @@ def simulate(mk: dict, rules: Rules) -> pd.DataFrame:
                             continue
                         if side == -1 and rules.gate_shorts and up > 0.5:
                             continue
+                if rules.entry_filter is not None and not rules.entry_filter(t, side, ti):
+                    continue
                 if rules.lockout_h and t in last_close:
                     lt, lside = last_close[t]
                     within = (ts - lt).total_seconds() / 3600 < rules.lockout_h
